@@ -553,3 +553,5 @@ main.chapter > header > nav.crumbs{display:none}
 /* Natan, 2026-11-19: no bottom bar anywhere (no "נגישות" button, no "נבנה בהדרגה" line). The button stays in the page,
    hidden, so the accessibility panel still exists; chapters open it from the "נגישות" button next to "כל הכותרות". */
 footer:has(#theme){display:none !important}
+.forgot{margin:-4px 0 4px;font-size:.92rem}
+#fg-google{color:var(--muted);font-size:.9rem}

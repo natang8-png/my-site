@@ -111,6 +111,7 @@ details summary{cursor:pointer;color:var(--accent)}
 .selbar{position:fixed;inset:auto 0 64px 0;z-index:31;display:flex;justify-content:center;pointer-events:none}
 .selbar div{pointer-events:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;background:var(--bg);border:1px solid var(--accent);border-radius:999px;padding:8px 10px 8px 16px;box-shadow:0 6px 20px rgb(0 0 0/.18)}
 dialog.bulk{border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--fg);padding:18px 20px;width:min(30rem,calc(100vw - 32px));max-height:85vh;overflow:auto}
+pre.creds{white-space:pre-wrap;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;user-select:all}
 dialog.bulk::backdrop{background:rgb(0 0 0/.45)}
 .bulk h3{margin:0 0 4px}.bulk .rowp{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}
 .bulk .opts{display:flex;gap:6px;flex-wrap:wrap}
@@ -582,6 +583,8 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
               (CHAPTERS[c].own?'<p class="muted" style="margin:4px 0 0;font-size:.85rem">מוצלל = נקרא בקצב קריאה (זמן על המסך לפי אורך הסעיף). V = החתן סימן בעצמו "קראתי".</p>':'');
       }
       h+=rounds(u,uq)+studentReset(u,uq);
+      // A student who cannot get the reset mail: back to the temporary password, to be changed on the next login.
+      h+='<div class="add"><button type="button" class="link" data-pwreset title="למי שלא מקבל את מייל שחזור הסיסמה. בכניסה הבאה הוא יבחר סיסמה חדשה משלו.">איפוס לסיסמה זמנית</button></div>';
       h+='</article>';
     });
     h+='</div></section>';
@@ -729,6 +732,52 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
     d.showModal();
   }
   // Opens a time-limited chapter for its number of days, counted from now.
+  // Natan, 2026-11-30: every new account gets its own random temporary password (no more fixed 123456).
+  // Natan, 2026-11-30: short, digits only (6 is the least Supabase accepts), never the old 123456.
+  function rpw(){var a=new Uint32Array(6),p;do{crypto.getRandomValues(a);p=Array.prototype.map.call(a,function(x){return x%10}).join('')}while(p==='123456'||/^(\d)\1+$/.test(p));return p}
+  // A window with what to send the new student (Natan, 2026-11-30): the message, with a link that opens the login page
+  // with the email and the temporary password already filled in; buttons that copy it and also open WhatsApp / SMS / email to him.
+  function creds(email,pw,phone,first){
+    var link=location.origin+'/login/#e='+encodeURIComponent(email)+'&p='+encodeURIComponent(pw);
+    sendWin('החשבון מוכן ✓','שלום, '+(first||'נפתח לך חשבון באתר "הלכה בבית".')+'\nלכניסה, לחץ על הקישור (המייל והסיסמה כבר ממולאים בו):\n'+link+'\n\nמייל: '+email+'\nסיסמה זמנית: '+pw+'\nבכניסה הראשונה תתבקש לבחור סיסמה חדשה משלך.',email,phone);
+  }
+  // Opened a part of the site to someone who already has an account: tell him. If he never signed in (must_change_pw),
+  // his temporary password is unknown here, so the window offers a new one (supabase/v17.sql).
+  function opened(u,path){
+    // Never signed in (must_change_pw): give him a new temporary password right away (Natan, 2026-11-30), and send it with the message.
+    if(u.must_change_pw){var np=rpw();
+      sb.rpc('admin_reset_password',{p_user:u.id,p_password:np}).then(function(r){
+        if(!r.error)return creds(u.email,np,u.phone,'נפתח לך באתר "הלכה בבית": '+title(path)+'.');
+        alert(/admin_reset_password/.test(r.error.message)?'נפתח ✓, אבל כדי לתת לו סיסמה זמנית חדשה צריך להריץ ב־Supabase את supabase/v17.sql.':r.error.message);plain()});
+      return}
+    plain();
+    function plain(){sendWin('נפתח ✓ '+title(path)+' · '+uname(u),'שלום, נפתח לך באתר "הלכה בבית": '+title(path)+'.\nלכניסה: '+location.origin+'/login/#e='+encodeURIComponent(u.email||''),u.email,u.phone)}
+  }
+  function sendWin(head,t,email,phone,extra){
+    var num=String(phone||'').replace(/[^\d+]/g,'');if(num.charAt(0)==='+')num=num.slice(1);else if(num.charAt(0)==='0')num='972'+num.slice(1);
+    var go={wa:num.length>=9?'https://wa.me/'+num+'?text='+encodeURIComponent(t):'',
+      sms:num.length>=9?'sms:+'+num+'?&body='+encodeURIComponent(t):'',
+      mail:email?'mailto:'+encodeURIComponent(email)+'?subject='+encodeURIComponent('החשבון שלך באתר הלכה בבית')+'&body='+encodeURIComponent(t):''};
+    var d=document.createElement('dialog');d.className='bulk';
+    d.innerHTML='<h3>'+esc(head)+'</h3><p class="help">שלח לו את ההודעה. כל כפתור גם מעתיק אותה.</p><pre class="creds" dir="rtl"></pre>'+(extra||'')+
+      '<div class="add acts sendto"><button type="button" class="primary" data-copy>העתקה</button>'+
+      (go.wa?'<button type="button" data-send="wa">ווטסאפ</button>':'')+(go.sms?'<button type="button" data-send="sms">SMS</button>':'')+(go.mail?'<button type="button" data-send="mail">אימייל</button>':'')+
+      '<button type="button" data-x>סגירה</button></div>';
+    d.querySelector('pre').textContent=t;app.appendChild(d);
+    function copy(b){
+      var ok=function(){if(b)b.textContent='הועתק ✓'};
+      function fallback(){var r=document.createRange();r.selectNodeContents(d.querySelector('pre'));var s=getSelection();s.removeAllRanges();s.addRange(r);try{document.execCommand('copy');ok()}catch(_){} }
+      if(navigator.clipboard)navigator.clipboard.writeText(t).then(ok,fallback);else fallback();
+    }
+    d.addEventListener('click',function(e){
+      if(e.target.closest('[data-x]')){d.close();d.remove();return}
+      var b=e.target.closest('[data-copy]');if(b){copy(b);return}
+      var sd=e.target.closest('[data-send]');if(!sd)return;
+      copy(null);var u=go[sd.getAttribute('data-send')];
+      if(sd.getAttribute('data-send')==='wa')window.open(u,'_blank','noopener');else location.href=u;
+    });
+    d.showModal();return d;
+  }
   function openFor(uid,path){
     var n=SITE.TREE.find(function(x){return x.path===path});
     return sb.from('grants').upsert({user_id:uid,path:path,mode:'study',expires_at:new Date(Date.now()+n.days*864e5).toISOString()},{onConflict:'user_id,path'});
@@ -747,7 +796,7 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
     var list=T[CTAB];
     if(!list.length)return h+'<p class="none">'+(CTAB==='new'?'אין הודעות חדשות.':CTAB==='wait'?'אין אף אחד שממתין לפתיחה.':'עוד לא סימנת הודעות כטופלו.')+'</p>';
     h+='<p class="help">'+(CTAB==='new'?'הודעה שמסומנת <b>✱ טיוטה</b> נשמרה כשהכותב עוד היה בחלון הוספת הפרטים. אם ישלים וישלח, הסימון יירד מעצמו. <b class="g">טופל</b> מעביר ללשונית "טופלו". <b>העברה לממתינים לפתיחה</b> שומר את הכותב ברשימה, עד שתפתח לו חלק מהאתר.':
-      CTAB==='wait'?'בחר מה לפתוח ולחץ <b class="g">פתיחה</b>. תלמיד רשום מקבל את הגישה מיד. אורח מקבל חשבון חדש עם המייל שלו וסיסמה זמנית 123456, ובכניסה הראשונה יבחר סיסמה חדשה.':
+      CTAB==='wait'?'בחר מה לפתוח ולחץ <b class="g">פתיחה</b>. תלמיד רשום מקבל את הגישה מיד. אורח מקבל חשבון חדש עם המייל שלו וסיסמה זמנית אקראית שתופיע לך עם כפתור העתקה, ובכניסה הראשונה יבחר סיסמה חדשה.':
       'הודעות שסימנת כטופלו. אפשר להחזיר הודעה לחדשות או להעביר לממתינים לפתיחה.')+'</p><div class="users">';
     return h+list.map(function(m){
       var who=[m.phone?'<a dir="ltr" href="tel:'+esc(m.phone.replace(/[^0-9+]/g,''))+'">'+esc(m.phone)+'</a>':'',m.email?'<a dir="ltr" href="mailto:'+esc(m.email)+'">'+esc(m.email)+'</a>':''].filter(Boolean).join(' · ');
@@ -780,14 +829,14 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
       '<label>הדבקה מהירה (לא חובה)<textarea name="paste" rows="2" placeholder="שם: ...; משפחה: ...; טלפון: ...; אימייל: ..."></textarea></label>'+
       '<div class="row"><label>שם פרטי<input name="first" required></label><label>שם משפחה<input name="last"></label></div>'+
       '<div class="row"><label>מייל<input name="email" type="email" required dir="ltr"></label><label>טלפון<input name="phone" type="tel" dir="ltr"></label></div>'+
-      '<div class="row"><label>הערה<input name="note"></label><label>סיסמה זמנית<input name="pw" value="123456" required minlength="6" dir="ltr"></label></div>'+
+      '<div class="row"><label>הערה<input name="note"></label><label>סיסמה זמנית<input name="pw" value="'+rpw()+'" required minlength="6" dir="ltr"></label></div>'+
       '<div class="row"><label>מה נפתח לו<select name="path">'+opts()+'</select></label><input type="hidden" name="mode" value="study"></div>'+
       '<button class="primary" type="submit">הוספה</button><p class="none">התלמיד נכנס עם המייל והסיסמה הזמנית, ובכניסה הראשונה חייב לבחור סיסמה חדשה. הגישה שבחרת פתוחה לו מיד.</p><p class="msg" id="invmsg" role="status"></p></form>';
     if(open.length){
-      h+='<h3 style="margin-top:20px">הוזמנו ועוד לא נרשמו ('+open.length+')</h3><p class="help">הגישה שלהם כבר מאושרת (בעמודה "גישה") ותיפתח ברגע שיירשמו. <b class="g">פתיחת חשבון</b> יוצר להם חשבון כבר עכשיו עם סיסמה זמנית 123456. <b class="r">ביטול הזמנה</b> מבטל את האישור.</p><table class="q"><thead><tr><th>שם</th><th>מייל</th><th>גישה</th><th></th></tr></thead><tbody>'+
+      h+='<h3 style="margin-top:20px">הוזמנו ועוד לא נרשמו ('+open.length+')</h3><p class="help">הגישה שלהם כבר מאושרת (בעמודה "גישה") ותיפתח ברגע שיירשמו. <b class="g">פתיחת חשבון</b> יוצר להם חשבון כבר עכשיו עם סיסמה זמנית אקראית. <b class="r">ביטול הזמנה</b> מבטל את האישור.</p><table class="q"><thead><tr><th>שם</th><th>מייל</th><th>גישה</th><th></th></tr></thead><tbody>'+
         open.map(function(i){return '<tr><td>'+esc([i.first_name,i.last_name].filter(Boolean).join(' '))+'</td><td dir="ltr">'+esc(i.email)+'</td><td>'+
           (i.grants||[]).map(function(g){return esc(title(g.path))+' · '+modeName(g.mode)}).join(', ')+
-          '</td><td class="acts"><button type="button" class="primary" data-mkacc="'+esc(i.email)+'" title="פותח לו חשבון עכשיו עם סיסמה זמנית 123456, עם הגישה שבעמודה גישה">פתיחת חשבון</button><button type="button" class="close" data-uninv="'+esc(i.email)+'" title="ביטול ההזמנה (התלמיד לא יקבל גישה אוטומטית)">ביטול הזמנה</button></td></tr>'}).join('')+'</tbody></table>';
+          '</td><td class="acts"><button type="button" class="primary" data-mkacc="'+esc(i.email)+'" title="פותח לו חשבון עכשיו עם סיסמה זמנית אקראית, עם הגישה שבעמודה גישה">פתיחת חשבון</button><button type="button" class="close" data-uninv="'+esc(i.email)+'" title="ביטול ההזמנה (התלמיד לא יקבל גישה אוטומטית)">ביטול הזמנה</button></td></tr>'}).join('')+'</tbody></table>';
     }
     return h;
   }
@@ -828,7 +877,7 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
     if(r.error){m.textContent=/admin_create_user/.test(r.error.message)?'צריך קודם להריץ ב־Supabase את הקוד של הוספת תלמידים (ראה בשיחה עם Claude).':r.error.message;m.classList.add('err');b.disabled=false;return}
     await load();
     var m2=document.getElementById('invmsg');
-    if(m2)m2.textContent='נוסף ✓ שלח לו: כתובת '+location.origin+'/login/ · מייל '+email+' · סיסמה '+pw;
+    if(m2)m2.textContent='נוסף ✓';creds(email,pw,f.phone.value.trim());
   });
 
   app.addEventListener('click',async function(e){
@@ -855,13 +904,14 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
       }else{
         if(!cmsg.email){alert('לא השאיר מייל, ולכן אי אפשר לפתוח לו חשבון. אפשר להתקשר אליו ולהוסיף אותו ידנית ב"הוספת תלמיד".');co.disabled=false;return}
         var nm=(cmsg.name||'').trim().split(/\s+/);
-        ro=await sb.rpc('admin_create_user',{p_email:cmsg.email.trim(),p_password:'123456',p_first:nm[0]||null,p_last:nm.slice(1).join(' ')||null,
+        var cpw=rpw();ro=await sb.rpc('admin_create_user',{p_email:cmsg.email.trim(),p_password:cpw,p_first:nm[0]||null,p_last:nm.slice(1).join(' ')||null,
           p_phone:cmsg.phone||null,p_note:'מצור קשר',p_path:cpath,p_mode:'study'});
       }
       if(ro.error){alert(/admin_create_user/.test(ro.error.message)?'צריך קודם להריץ ב־Supabase את הקוד של הוספת תלמידים (v3).':ro.error.message);co.disabled=false;return}
       await sb.from('contact_messages').update({handled_at:new Date().toISOString()}).eq('id',cmsg.id);
-      alert(cuser?'נפתח ✓ '+title(cpath)+' פתוח עכשיו ל'+uname(cuser)+'.':'נפתח חשבון ✓\nשלח לו: '+location.origin+'/login/\nמייל: '+cmsg.email.trim()+'\nסיסמה: 123456 (יחליף בכניסה הראשונה)');
-      load();return;
+      await load();
+      if(cuser)opened(cuser,cpath);else creds(cmsg.email.trim(),cpw,cmsg.phone);
+      return;
     }
     var cm=e.target.closest('[data-cm]');
     if(cm){cm.disabled=true;var rc=await sb.from('contact_messages').update({handled_at:new Date().toISOString()}).eq('id',cm.getAttribute('data-cm'));if(rc.error){alert(rc.error.message);cm.disabled=false}else load();return}
@@ -920,15 +970,23 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
       else r=await sb.from('grants').delete().eq('user_id',uid);
       if(r.error)alert(r.error.message);load();return;
     }
+    var pr=e.target.closest('[data-pwreset]');
+    if(pr){
+      var pc=pr.closest('[data-u]'), pn=pc.querySelector('h3').firstChild.textContent;
+      if(!confirm('לאפס את הסיסמה של '+pn+' לסיסמה זמנית חדשה?\n\nהסיסמה הנוכחית שלו תפסיק לעבוד. בכניסה הבאה האתר יבקש ממנו לבחור סיסמה חדשה משלו.'))return;
+      pr.disabled=true;
+      var rpw2=rpw();var rr=await sb.rpc('admin_reset_password',{p_user:pc.getAttribute('data-u'),p_password:rpw2});
+      if(rr.error){alert(/admin_reset_password/.test(rr.error.message)?'צריך קודם להריץ ב־Supabase את supabase/v17.sql.':rr.error.message);pr.disabled=false;return}
+      var pem=pc.querySelector('small').textContent,pu=(window.__users||[]).find(function(x){return x.id===pc.getAttribute('data-u')})||{};await load();creds(pem,rpw2,pu.phone);return;
+    }
     var mk=e.target.closest('[data-mkacc]');
     if(mk){
       var inv=(window.__invites||[]).find(function(i){return i.email===mk.getAttribute('data-mkacc')})||{}, g=(inv.grants||[])[0]||{};
       mk.disabled=true;
-      var r=await sb.rpc('admin_create_user',{p_email:inv.email,p_password:'123456',p_first:inv.first_name||null,p_last:inv.last_name||null,
+      var ipw=rpw();var r=await sb.rpc('admin_create_user',{p_email:inv.email,p_password:ipw,p_first:inv.first_name||null,p_last:inv.last_name||null,
         p_phone:inv.phone||null,p_note:inv.note||null,p_path:g.path||null,p_mode:g.mode||null});
       if(r.error){alert(/admin_create_user/.test(r.error.message)?'צריך קודם להריץ ב־Supabase את הקוד של הוספת תלמידים (v3).':r.error.message);mk.disabled=false;return}
-      alert('נפתח חשבון ✓\nשלח לו: '+location.origin+'/login/\nמייל: '+inv.email+'\nסיסמה: 123456 (יחליף בכניסה הראשונה)');
-      load();return;
+      await load();creds(inv.email,ipw,inv.phone);return;
     }
     if(un&&!confirm('לבטל את ההזמנה של '+un.getAttribute('data-uninv')+'?'))return;
     if(un){un.disabled=true;var r=await sb.from('invites').delete().eq('email',un.getAttribute('data-uninv'));if(r.error)alert(r.error.message);load()}
