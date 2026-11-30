@@ -88,6 +88,11 @@
   }
   [].forEach.call(document.querySelectorAll('[data-tab]'),function(b){b.onclick=function(){setMode(b.getAttribute('data-tab'))}});
   if(q.get('up'))setMode('up');
+  // A link from the admin (Natan, 2026-11-30): /login/#e=<email>&p=<temporary password> fills both fields and shows the password.
+  // It is in the # part, so it never reaches a server; the address bar is cleaned right away.
+  (function(){var h=new URLSearchParams(location.hash.slice(1));if(!h.get('e'))return;
+    setMode('in');f.email.value=h.get('e');if(h.get('p')){f.password.value=h.get('p');f.password.type='text';var ey=f.querySelector('.eye');if(ey){ey.setAttribute('aria-pressed','true');ey.textContent='🙈'}}
+    history.replaceState(null,'',location.pathname+location.search);say(msg,'המייל והסיסמה הזמנית כבר כתובים. לחץ "כניסה".')})();
 
   [].forEach.call(document.querySelectorAll('.eye'),function(eye){
     var inp=eye.previousElementSibling;

@@ -734,18 +734,32 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
   // Opens a time-limited chapter for its number of days, counted from now.
   // Natan, 2026-11-30: every new account gets its own random temporary password (no more fixed 123456).
   function rpw(){var c='abcdefghjkmnpqrstuvwxyz23456789',a=new Uint32Array(8);crypto.getRandomValues(a);return Array.prototype.map.call(a,function(x){return c[x%c.length]}).join('')}
-  // A window with what to send the new student, and a copy button that turns into "הועתק ✓".
-  function creds(email,pw){
-    var t='כניסה לאתר: '+location.origin+'/login/\nמייל: '+email+'\nסיסמה זמנית: '+pw+'\n(בכניסה הראשונה תתבקש לבחור סיסמה חדשה)';
+  // A window with what to send the new student (Natan, 2026-11-30): the message, with a link that opens the login page
+  // with the email and the temporary password already filled in; buttons that copy it and also open WhatsApp / SMS / email to him.
+  function creds(email,pw,phone){
+    var link=location.origin+'/login/#e='+encodeURIComponent(email)+'&p='+encodeURIComponent(pw);
+    var t='שלום, נפתח לך חשבון באתר "הלכה בבית".\nלכניסה, לחץ על הקישור (המייל והסיסמה כבר ממולאים בו):\n'+link+'\n\nמייל: '+email+'\nסיסמה זמנית: '+pw+'\nבכניסה הראשונה תתבקש לבחור סיסמה חדשה משלך.';
+    var num=String(phone||'').replace(/[^\d+]/g,'');if(num.charAt(0)==='+')num=num.slice(1);else if(num.charAt(0)==='0')num='972'+num.slice(1);
+    var go={wa:num.length>=9?'https://wa.me/'+num+'?text='+encodeURIComponent(t):'',
+      sms:num.length>=9?'sms:+'+num+'?&body='+encodeURIComponent(t):'',
+      mail:email?'mailto:'+encodeURIComponent(email)+'?subject='+encodeURIComponent('החשבון שלך באתר הלכה בבית')+'&body='+encodeURIComponent(t):''};
     var d=document.createElement('dialog');d.className='bulk';
-    d.innerHTML='<h3>נפתח חשבון ✓</h3><p class="help">שלח לו את זה:</p><pre class="creds" dir="rtl"></pre><div class="add acts"><button type="button" class="primary" data-copy>העתקה</button><button type="button" data-x>סגירה</button></div>';
+    d.innerHTML='<h3>החשבון מוכן ✓</h3><p class="help">שלח לו את ההודעה. כל כפתור גם מעתיק אותה.</p><pre class="creds" dir="rtl"></pre>'+
+      '<div class="add acts sendto"><button type="button" class="primary" data-copy>העתקה</button>'+
+      (go.wa?'<button type="button" data-send="wa">ווטסאפ</button>':'')+(go.sms?'<button type="button" data-send="sms">SMS</button>':'')+(go.mail?'<button type="button" data-send="mail">אימייל</button>':'')+
+      '<button type="button" data-x>סגירה</button></div>';
     d.querySelector('pre').textContent=t;app.appendChild(d);
+    function copy(b){
+      var ok=function(){if(b)b.textContent='הועתק ✓'};
+      function fallback(){var r=document.createRange();r.selectNodeContents(d.querySelector('pre'));var s=getSelection();s.removeAllRanges();s.addRange(r);try{document.execCommand('copy');ok()}catch(_){} }
+      if(navigator.clipboard)navigator.clipboard.writeText(t).then(ok,fallback);else fallback();
+    }
     d.addEventListener('click',function(e){
       if(e.target.closest('[data-x]')){d.close();d.remove();return}
-      var b=e.target.closest('[data-copy]');if(!b)return;
-      var ok=function(){b.textContent='הועתק ✓'};
-      if(navigator.clipboard)navigator.clipboard.writeText(t).then(ok,function(){fallback()});else fallback();
-      function fallback(){var r=document.createRange();r.selectNodeContents(d.querySelector('pre'));var s=getSelection();s.removeAllRanges();s.addRange(r);try{document.execCommand('copy');ok()}catch(_){} }
+      var b=e.target.closest('[data-copy]');if(b){copy(b);return}
+      var sd=e.target.closest('[data-send]');if(!sd)return;
+      copy(null);var u=go[sd.getAttribute('data-send')];
+      if(sd.getAttribute('data-send')==='wa')window.open(u,'_blank','noopener');else location.href=u;
     });
     d.showModal();
   }
@@ -848,7 +862,7 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
     if(r.error){m.textContent=/admin_create_user/.test(r.error.message)?'צריך קודם להריץ ב־Supabase את הקוד של הוספת תלמידים (ראה בשיחה עם Claude).':r.error.message;m.classList.add('err');b.disabled=false;return}
     await load();
     var m2=document.getElementById('invmsg');
-    if(m2)m2.textContent='נוסף ✓';creds(email,pw);
+    if(m2)m2.textContent='נוסף ✓';creds(email,pw,f.phone.value.trim());
   });
 
   app.addEventListener('click',async function(e){
@@ -881,7 +895,7 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
       if(ro.error){alert(/admin_create_user/.test(ro.error.message)?'צריך קודם להריץ ב־Supabase את הקוד של הוספת תלמידים (v3).':ro.error.message);co.disabled=false;return}
       await sb.from('contact_messages').update({handled_at:new Date().toISOString()}).eq('id',cmsg.id);
       await load();
-      if(cuser)alert('נפתח ✓ '+title(cpath)+' פתוח עכשיו ל'+uname(cuser)+'.');else creds(cmsg.email.trim(),cpw);
+      if(cuser)alert('נפתח ✓ '+title(cpath)+' פתוח עכשיו ל'+uname(cuser)+'.');else creds(cmsg.email.trim(),cpw,cmsg.phone);
       return;
     }
     var cm=e.target.closest('[data-cm]');
@@ -948,7 +962,7 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
       pr.disabled=true;
       var rpw2=rpw();var rr=await sb.rpc('admin_reset_password',{p_user:pc.getAttribute('data-u'),p_password:rpw2});
       if(rr.error){alert(/admin_reset_password/.test(rr.error.message)?'צריך קודם להריץ ב־Supabase את supabase/v17.sql.':rr.error.message);pr.disabled=false;return}
-      var pem=pc.querySelector('small').textContent;await load();creds(pem,rpw2);return;
+      var pem=pc.querySelector('small').textContent,pu=(window.__users||[]).find(function(x){return x.id===pc.getAttribute('data-u')})||{};await load();creds(pem,rpw2,pu.phone);return;
     }
     var mk=e.target.closest('[data-mkacc]');
     if(mk){
@@ -957,7 +971,7 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
       var ipw=rpw();var r=await sb.rpc('admin_create_user',{p_email:inv.email,p_password:ipw,p_first:inv.first_name||null,p_last:inv.last_name||null,
         p_phone:inv.phone||null,p_note:inv.note||null,p_path:g.path||null,p_mode:g.mode||null});
       if(r.error){alert(/admin_create_user/.test(r.error.message)?'צריך קודם להריץ ב־Supabase את הקוד של הוספת תלמידים (v3).':r.error.message);mk.disabled=false;return}
-      await load();creds(inv.email,ipw);return;
+      await load();creds(inv.email,ipw,inv.phone);return;
     }
     if(un&&!confirm('לבטל את ההזמנה של '+un.getAttribute('data-uninv')+'?'))return;
     if(un){un.disabled=true;var r=await sb.from('invites').delete().eq('email',un.getAttribute('data-uninv'));if(r.error)alert(r.error.message);load()}
