@@ -35,9 +35,9 @@
     </div>
     <form class="form" id="fg" hidden>
       <h2>שכחתי את הסיסמה</h2>
-      <p class="lead">כתוב את המייל שאיתו נרשמת. נשלח אליו קישור, ובלחיצה עליו תבחר סיסמה חדשה.</p>
+      <p class="lead">כתוב את המייל שאיתו נרשמת. הבקשה תגיע למנהל האתר, והוא ישלח לך סיסמה זמנית חדשה (בווטסאפ, ב־SMS או במייל).</p>
       <label>מייל<input name="email" type="email" required autocomplete="email" dir="ltr"></label>
-      <div class="me-row"><button class="primary" type="submit">שליחת קישור</button><button type="button" id="fg-back">חזרה לכניסה</button></div>
+      <div class="me-row"><button class="primary" type="submit">שליחת בקשה</button><button type="button" id="fg-back">חזרה לכניסה</button></div>
       <p class="msg" id="fmsg" role="status"></p>
       <p class="me-meta" id="fg-google" hidden>נרשמת עם חשבון גוגל? אין צורך בסיסמה: חזור לכניסה ולחץ "המשך עם חשבון גוגל".</p>
     </form>
@@ -111,10 +111,13 @@
     e.preventDefault();
     if(!SITE.sb){say(fm,'אין חיבור לשרת כרגע. נסה שוב מאוחר יותר.',true);return}
     var b=fg.querySelector('.primary');b.disabled=true;say(fm,'רגע…');
-    var r=await SITE.sb.auth.resetPasswordForEmail(fg.email.value.trim(),{redirectTo:location.origin+'/login/?reset=1&next='+encodeURIComponent(next)});
+    // Natan, 2026-11-30: Gmail can't send the reset mail from his account, so the request goes to the admin
+    // ("צור קשר" → דורש טיפול), who sends a new temporary password by WhatsApp / SMS / email from the admin page.
+    var id=(crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g,function(){return (Math.random()*16|0).toString(16)}));
+    var r=await SITE.sb.rpc('contact_save',{p_id:id,p_body:'🔑 שכחתי את הסיסמה. מבקש סיסמה זמנית חדשה.',p_email:fg.email.value.trim(),p_final:true});
     b.disabled=false;
-    if(r.error){var t=r.error.message||'';say(fm,/rate limit|security purposes|seconds/i.test(t)?'כבר נשלח קישור לפני רגע. חכה כמה דקות ונסה שוב.':'השליחה לא הצליחה: '+t,true);return}
-    say(fm,'אם המייל הזה רשום באתר, שלחנו אליו עכשיו קישור לבחירת סיסמה חדשה. אם הוא לא מגיע תוך כמה דקות, בדוק גם בתיבת הספאם.');
+    if(r.error){var t=r.error.message||'';say(fm,/too many/i.test(t)?'יותר מדי בקשות כרגע. נסה שוב בעוד כמה דקות.':'השליחה לא הצליחה: '+t,true);return}
+    say(fm,'הבקשה נשלחה ✓ מנהל האתר ישלח לך סיסמה זמנית חדשה בהקדם.');b.disabled=true;
   };
   var recovering=!!(q.get('reset')||SITE.recovery);
   if(recovering&&SITE.authError)showForgot('הקישור כבר לא בתוקף (הוא עובד פעם אחת ולזמן מוגבל). כתוב את המייל ונשלח קישור חדש.',true);
