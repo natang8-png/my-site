@@ -738,13 +738,26 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
   // with the email and the temporary password already filled in; buttons that copy it and also open WhatsApp / SMS / email to him.
   function creds(email,pw,phone){
     var link=location.origin+'/login/#e='+encodeURIComponent(email)+'&p='+encodeURIComponent(pw);
-    var t='שלום, נפתח לך חשבון באתר "הלכה בבית".\nלכניסה, לחץ על הקישור (המייל והסיסמה כבר ממולאים בו):\n'+link+'\n\nמייל: '+email+'\nסיסמה זמנית: '+pw+'\nבכניסה הראשונה תתבקש לבחור סיסמה חדשה משלך.';
+    sendWin('החשבון מוכן ✓','שלום, נפתח לך חשבון באתר "הלכה בבית".\nלכניסה, לחץ על הקישור (המייל והסיסמה כבר ממולאים בו):\n'+link+'\n\nמייל: '+email+'\nסיסמה זמנית: '+pw+'\nבכניסה הראשונה תתבקש לבחור סיסמה חדשה משלך.',email,phone);
+  }
+  // Opened a part of the site to someone who already has an account: tell him. If he never signed in (must_change_pw),
+  // his temporary password is unknown here, so the window offers a new one (supabase/v17.sql).
+  function opened(u,path){
+    var link=location.origin+'/login/#e='+encodeURIComponent(u.email||'');
+    var d=sendWin('נפתח ✓ '+title(path)+' · '+uname(u),'שלום, נפתח לך באתר "הלכה בבית": '+title(path)+'.\nלכניסה: '+link,u.email,u.phone,
+      u.must_change_pw?'<p class="help">'+esc(uname(u))+' עוד לא נכנס אף פעם, ואת הסיסמה הזמנית שלו אין לי. אם צריך, <button type="button" class="link" data-newpw>תן לו סיסמה זמנית חדשה</button> ואז ההודעה תכלול אותה.</p>':'');
+    d.addEventListener('click',async function(e){var b=e.target.closest('[data-newpw]');if(!b)return;b.disabled=true;
+      var np=rpw(),r=await sb.rpc('admin_reset_password',{p_user:u.id,p_password:np});
+      if(r.error){alert(/admin_reset_password/.test(r.error.message)?'צריך קודם להריץ ב־Supabase את supabase/v17.sql.':r.error.message);b.disabled=false;return}
+      d.close();d.remove();creds(u.email,np,u.phone)});
+  }
+  function sendWin(head,t,email,phone,extra){
     var num=String(phone||'').replace(/[^\d+]/g,'');if(num.charAt(0)==='+')num=num.slice(1);else if(num.charAt(0)==='0')num='972'+num.slice(1);
     var go={wa:num.length>=9?'https://wa.me/'+num+'?text='+encodeURIComponent(t):'',
       sms:num.length>=9?'sms:+'+num+'?&body='+encodeURIComponent(t):'',
       mail:email?'mailto:'+encodeURIComponent(email)+'?subject='+encodeURIComponent('החשבון שלך באתר הלכה בבית')+'&body='+encodeURIComponent(t):''};
     var d=document.createElement('dialog');d.className='bulk';
-    d.innerHTML='<h3>החשבון מוכן ✓</h3><p class="help">שלח לו את ההודעה. כל כפתור גם מעתיק אותה.</p><pre class="creds" dir="rtl"></pre>'+
+    d.innerHTML='<h3>'+esc(head)+'</h3><p class="help">שלח לו את ההודעה. כל כפתור גם מעתיק אותה.</p><pre class="creds" dir="rtl"></pre>'+(extra||'')+
       '<div class="add acts sendto"><button type="button" class="primary" data-copy>העתקה</button>'+
       (go.wa?'<button type="button" data-send="wa">ווטסאפ</button>':'')+(go.sms?'<button type="button" data-send="sms">SMS</button>':'')+(go.mail?'<button type="button" data-send="mail">אימייל</button>':'')+
       '<button type="button" data-x>סגירה</button></div>';
@@ -761,7 +774,7 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
       copy(null);var u=go[sd.getAttribute('data-send')];
       if(sd.getAttribute('data-send')==='wa')window.open(u,'_blank','noopener');else location.href=u;
     });
-    d.showModal();
+    d.showModal();return d;
   }
   function openFor(uid,path){
     var n=SITE.TREE.find(function(x){return x.path===path});
@@ -895,7 +908,7 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
       if(ro.error){alert(/admin_create_user/.test(ro.error.message)?'צריך קודם להריץ ב־Supabase את הקוד של הוספת תלמידים (v3).':ro.error.message);co.disabled=false;return}
       await sb.from('contact_messages').update({handled_at:new Date().toISOString()}).eq('id',cmsg.id);
       await load();
-      if(cuser)alert('נפתח ✓ '+title(cpath)+' פתוח עכשיו ל'+uname(cuser)+'.');else creds(cmsg.email.trim(),cpw,cmsg.phone);
+      if(cuser)opened(cuser,cpath);else creds(cmsg.email.trim(),cpw,cmsg.phone);
       return;
     }
     var cm=e.target.closest('[data-cm]');
