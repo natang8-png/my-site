@@ -10,6 +10,10 @@ main{max-width:52rem}
 .part{margin-top:36px;scroll-margin-top:12px}
 .part-h{border-bottom:3px solid var(--accent);padding-bottom:8px;margin-bottom:12px}
 .part-h .cnt{display:inline-block;min-width:1.6em;text-align:center;background:#b4473a;color:#fff;border-radius:999px;font-size:.8em;padding:0 8px}
+.ctabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px;border-bottom:1px solid var(--line)}
+.ctab{border:1px solid var(--line);border-bottom:none;border-radius:10px 10px 0 0;padding:6px 14px;background:none;color:var(--muted);font:inherit;cursor:pointer;margin-bottom:-1px}
+.ctab.on{background:var(--soft);color:var(--accent);border-color:var(--accent);font-weight:700}
+.copen{display:inline-flex;gap:6px;align-items:center}
 .jump{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
 .jump a{border:1px solid var(--line);border-radius:999px;padding:4px 12px;text-decoration:none;color:var(--accent);background:var(--soft)}
 .gate{border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:12px}
@@ -268,7 +272,7 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
   if(!st.user){app.innerHTML='<p>צריך <a href="/login/?next=/admin/">להיכנס</a> קודם.</p>';return}
   if(!(st.profile&&st.profile.is_admin)){app.innerHTML='<p class="msg">הדף הזה פתוח רק למנהל.</p>';return}
 
-  var QUIZ=null, RESETS=[], MSGS=null;
+  var QUIZ=null, RESETS=[], MSGS=null, CTAB='new';
   async function load(){
     var r=await Promise.all([
       sb.from('profiles').select('*').order('created_at',{ascending:false}),
@@ -278,7 +282,7 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
       sb.from('invites').select('*').order('created_at',{ascending:false}),
       sb.from('access_requests').select('*').is('handled_at',null).order('created_at'),
       sb.from('quiz_resets').select('*').order('reset_at'),  // from supabase/v8.sql; empty until it runs
-      sb.from('contact_messages').select('*').is('handled_at',null).order('created_at',{ascending:false}),  // from supabase/v14.sql
+      sb.from('contact_messages').select('*').order('created_at',{ascending:false}).limit(300),  // from supabase/v14.sql; waiting_at from v16.sql
       QUIZ?null:Promise.all(['harchakot','yoledet'].map(function(k){return fetch('/halacha/'+k+'/quiz.json').then(function(x){return x.json()}).then(function(d){return [k,d]}).catch(function(){return null})})).then(function(l){QUIZ={};l.forEach(function(x){if(x)QUIZ[x[0]]=x[1]})})
     ]);
     RESETS=r[6].error?[]:r[6].data;
@@ -489,13 +493,13 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
     // Natan, 2026-11-18: the page follows the site — 1. דורש טיפול, 2. שערים ומדורים, 3. תלמידים, 4. כלים.
     h+='<nav class="jump" aria-label="חלקי הדף"><a href="#p-todo">דורש טיפול</a><a href="#p-gates">שערים ומדורים</a><a href="#p-users">תלמידים</a><a href="#p-tools">כלים</a></nav>';
     // 1. Needs action
-    var nReq=(requests||[]).length, nMsg=(MSGS||[]).length;
+    var nReq=(requests||[]).length, nMsg=(MSGS||[]).filter(function(m){return !m.handled_at}).length;
     h+='<section class="part" id="p-todo"><h2 class="part-h">1. דורש טיפול'+((nReq+nMsg+pending.length)?' <span class="cnt">'+(nReq+nMsg+pending.length)+'</span>':'')+'</h2>';
     if(!(nReq+nMsg+pending.length))h+='<p class="none">אין כרגע שום דבר שמחכה לך.</p>';
     if(pending.length)h+='<h3 style="margin-top:12px">ממתינים לאישור ('+pending.length+')</h3><p class="help">נרשמו ועוד אין להם שום הרשאה. לחיצה על שם מובילה לכרטיס שלו, שם מאשרים.</p><div class="chips">'+
       pending.map(function(u){return '<a class="chip" href="#u-'+u.id+'">'+esc(uname(u))+'</a>'}).join('')+'</div>';
     h+=requestBlock(requests,users);
-    h+=contactBlock(MSGS);
+    h+=contactBlock(MSGS,users);
     h+='</section>';
     // 2. Gates and מדורים: who each מדור is open to
     h+='<section class="part" id="p-gates"><h2 class="part-h">2. שערים ומדורים</h2><p class="help">כל שער והמדורים שבו, כמו באתר. ליד כל מדור: לכמה תלמידים הוא פתוח עכשיו. לחיצה על מדור פותחת את הרשימה.</p>';
@@ -733,17 +737,28 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
   // Requests from students for chapters that need their own permission.
   // Messages from "צור קשר" (home page box for guests, /contact/ for signed-in readers). A draft (*) is a message whose
   // sender opened the details window and did not finish; once they send, the same row becomes a regular message.
-  function contactBlock(list){
-    if(list===null)return '<p class="msg" style="margin-top:24px">כדי לקבל הודעות מ"צור קשר", צריך להריץ קודם את supabase/v14.sql.</p>';
-    var h='<h3 style="margin-top:20px" id="cmsgs">הודעות מצור קשר'+(list.length?' ('+list.length+')':'')+'</h3>';
-    if(!list.length)return h+'<p class="none">אין הודעות שממתינות.</p>';
-    h+='<p class="help">הודעה שמסומנת <b>✱ טיוטה</b> נשמרה כשהכותב עוד היה בחלון הוספת הפרטים. אם ישלים וישלח, הסימון יירד מעצמו. <b class="g">טופל</b> מוריד את ההודעה מהרשימה.</p><div class="users">';
+  // Natan, 2026-11-30: 3 tabs — חדשות / ממתינים לפתיחה (he opens part of the site to the sender) / טופלו.
+  function contactBlock(all,users){
+    if(all===null)return '<p class="msg" style="margin-top:24px">כדי לקבל הודעות מ"צור קשר", צריך להריץ קודם את supabase/v14.sql.</p>';
+    var T={'new':all.filter(function(m){return !m.handled_at&&!m.waiting_at}),wait:all.filter(function(m){return !m.handled_at&&m.waiting_at}),done:all.filter(function(m){return m.handled_at})};
+    var names={'new':'חדשות',wait:'ממתינים לפתיחה',done:'טופלו'};
+    var h='<h3 style="margin-top:20px" id="cmsgs">הודעות מצור קשר</h3><div class="ctabs" role="tablist">'+['new','wait','done'].map(function(k){
+      return '<button type="button" role="tab" aria-selected="'+(CTAB===k)+'" class="ctab'+(CTAB===k?' on':'')+'" data-ctab="'+k+'">'+names[k]+' ('+T[k].length+')</button>'}).join('')+'</div>';
+    var list=T[CTAB];
+    if(!list.length)return h+'<p class="none">'+(CTAB==='new'?'אין הודעות חדשות.':CTAB==='wait'?'אין אף אחד שממתין לפתיחה.':'עוד לא סימנת הודעות כטופלו.')+'</p>';
+    h+='<p class="help">'+(CTAB==='new'?'הודעה שמסומנת <b>✱ טיוטה</b> נשמרה כשהכותב עוד היה בחלון הוספת הפרטים. אם ישלים וישלח, הסימון יירד מעצמו. <b class="g">טופל</b> מעביר ללשונית "טופלו". <b>העברה לממתינים לפתיחה</b> שומר את הכותב ברשימה, עד שתפתח לו חלק מהאתר.':
+      CTAB==='wait'?'בחר מה לפתוח ולחץ <b class="g">פתיחה</b>. תלמיד רשום מקבל את הגישה מיד. אורח מקבל חשבון חדש עם המייל שלו וסיסמה זמנית 123456, ובכניסה הראשונה יבחר סיסמה חדשה.':
+      'הודעות שסימנת כטופלו. אפשר להחזיר הודעה לחדשות או להעביר לממתינים לפתיחה.')+'</p><div class="users">';
     return h+list.map(function(m){
       var who=[m.phone?'<a dir="ltr" href="tel:'+esc(m.phone.replace(/[^0-9+]/g,''))+'">'+esc(m.phone)+'</a>':'',m.email?'<a dir="ltr" href="mailto:'+esc(m.email)+'">'+esc(m.email)+'</a>':''].filter(Boolean).join(' · ');
-      return '<article class="user'+(m.status==='draft'?' pending':'')+'"><div class="u-head"><div><h3>'+(m.status==='draft'?'<span title="טיוטה">✱ טיוטה · </span>':'')+esc(m.name||'(בלי שם)')+'</h3><small>'+(who||'לא הושארו פרטים לחזרה')+'</small></div>'+
-        '<div class="meta">'+(m.user_id?'תלמיד רשום':'אורח')+'<br>'+when(m.created_at)+'</div></div>'+
+      var reg=m.user_id||(m.email&&users.some(function(u){return u.email&&u.email.toLowerCase()===m.email.trim().toLowerCase()}));
+      var acts=CTAB==='new'?'<button type="button" class="primary" data-cm="'+esc(m.id)+'">טופל</button><button type="button" data-cwait="'+esc(m.id)+'">העברה לממתינים לפתיחה</button>':
+        CTAB==='wait'?'<label class="copen">מה נפתח לו <select data-cpath>'+opts()+'</select></label><button type="button" class="primary" data-copen="'+esc(m.id)+'">פתיחה</button><button type="button" data-cback="'+esc(m.id)+'">החזרה לחדשות</button>':
+        '<button type="button" data-cback="'+esc(m.id)+'">החזרה לחדשות</button><button type="button" data-cwait="'+esc(m.id)+'">העברה לממתינים לפתיחה</button>';
+      return '<article class="user'+(m.status==='draft'&&CTAB==='new'?' pending':'')+'"><div class="u-head"><div><h3>'+(m.status==='draft'?'<span title="טיוטה">✱ טיוטה · </span>':'')+esc(m.name||'(בלי שם)')+'</h3><small>'+(who||'לא הושארו פרטים לחזרה')+'</small></div>'+
+        '<div class="meta">'+(reg?'תלמיד רשום':'אורח')+'<br>'+when(m.created_at)+(m.handled_at&&CTAB==='done'?'<br>טופל ב־'+when(m.handled_at):'')+'</div></div>'+
         '<p style="white-space:pre-wrap;margin:10px 0">'+esc(m.body)+'</p>'+
-        '<div class="add"><button type="button" class="primary" data-cm="'+esc(m.id)+'">טופל</button></div></article>'}).join('')+'</div>';
+        '<div class="add">'+acts+'</div></article>'}).join('')+'</div>';
   }
   function requestBlock(requests,users){
     if(requests===null)return '<p class="msg" style="margin-top:24px">כדי לקבל בקשות גישה (סדר ליל החתונה), צריך להריץ קודם את supabase/v4.sql.</p>';
@@ -823,6 +838,31 @@ body:has(.selbar:not([hidden])) main{padding-bottom:150px}
     if(gc){var g=(window.__grants||[]).find(function(x){return String(x.id)===gc.getAttribute('data-gid')}), u=(window.__users||[]).find(function(x){return x.id===g.user_id});
       gmenu(g,u?uname(u):'');return}
     var tg=e.target.closest('[data-toggle]'), un=e.target.closest('[data-uninv]'), rq=e.target.closest('[data-rq]'), wk=e.target.closest('[data-week]');
+    var ct=e.target.closest('[data-ctab]');
+    if(ct){CTAB=ct.getAttribute('data-ctab');var y=window.scrollY;load().then(function(){window.scrollTo(0,y)});return}
+    var cw=e.target.closest('[data-cwait],[data-cback]');
+    if(cw){cw.disabled=true;var wt=cw.hasAttribute('data-cwait'), idw=cw.getAttribute(wt?'data-cwait':'data-cback');
+      var rw=await sb.from('contact_messages').update(wt?{waiting_at:new Date().toISOString(),handled_at:null}:{waiting_at:null,handled_at:null}).eq('id',idw);
+      if(rw.error){alert(/waiting_at/.test(rw.error.message)?'צריך קודם להריץ ב־Supabase את supabase/v16.sql.':rw.error.message);cw.disabled=false;return}
+      var yy=window.scrollY;load().then(function(){window.scrollTo(0,yy)});return}
+    var co=e.target.closest('[data-copen]');
+    if(co){
+      var cmsg=(MSGS||[]).find(function(x){return x.id===co.getAttribute('data-copen')})||{}, cpath=co.parentNode.querySelector('[data-cpath]').value;
+      var cuser=(window.__users||[]).find(function(u){return u.id===cmsg.user_id||(cmsg.email&&u.email&&u.email.toLowerCase()===cmsg.email.trim().toLowerCase())});
+      co.disabled=true;var ro;
+      if(cuser){var cn=SITE.TREE.find(function(x){return x.path===cpath})||{};
+        ro=cn.own?await openFor(cuser.id,cpath):await sb.from('grants').upsert({user_id:cuser.id,path:cpath,mode:'study',starts_at:null,expires_at:null},{onConflict:'user_id,path'});
+      }else{
+        if(!cmsg.email){alert('לא השאיר מייל, ולכן אי אפשר לפתוח לו חשבון. אפשר להתקשר אליו ולהוסיף אותו ידנית ב"הוספת תלמיד".');co.disabled=false;return}
+        var nm=(cmsg.name||'').trim().split(/\s+/);
+        ro=await sb.rpc('admin_create_user',{p_email:cmsg.email.trim(),p_password:'123456',p_first:nm[0]||null,p_last:nm.slice(1).join(' ')||null,
+          p_phone:cmsg.phone||null,p_note:'מצור קשר',p_path:cpath,p_mode:'study'});
+      }
+      if(ro.error){alert(/admin_create_user/.test(ro.error.message)?'צריך קודם להריץ ב־Supabase את הקוד של הוספת תלמידים (v3).':ro.error.message);co.disabled=false;return}
+      await sb.from('contact_messages').update({handled_at:new Date().toISOString()}).eq('id',cmsg.id);
+      alert(cuser?'נפתח ✓ '+title(cpath)+' פתוח עכשיו ל'+uname(cuser)+'.':'נפתח חשבון ✓\nשלח לו: '+location.origin+'/login/\nמייל: '+cmsg.email.trim()+'\nסיסמה: 123456 (יחליף בכניסה הראשונה)');
+      load();return;
+    }
     var cm=e.target.closest('[data-cm]');
     if(cm){cm.disabled=true;var rc=await sb.from('contact_messages').update({handled_at:new Date().toISOString()}).eq('id',cm.getAttribute('data-cm'));if(rc.error){alert(rc.error.message);cm.disabled=false}else load();return}
     if(rq){
